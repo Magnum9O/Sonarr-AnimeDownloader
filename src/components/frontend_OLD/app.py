@@ -68,10 +68,15 @@ def setupLog(app:Flask, socketio:SocketIO):
 			self.last_pos = 0
 		
 		def emit(self, record):
-			socketio.emit("log", record.msg)
+			try:
+				message = self.format(record) if self.formatter else record.getMessage()
+			except Exception:
+				message = str(record.msg)
+
+			socketio.emit("log", str(message))
 	
 	socket_handler = MySocketHandler()
-	socket_handler.setFormatter('%(levelname)-8s %(message)s')
+	socket_handler.setFormatter(logging.Formatter('%(levelname)-8s %(message)s'))
 	core.log.addHandler(socket_handler)
 
 	
