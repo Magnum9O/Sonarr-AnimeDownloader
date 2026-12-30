@@ -1,7 +1,7 @@
 import httpx
 import re
 import animeworld as aw
-from typing import Optional
+from typing import Any, Optional
 
 from ..core.Constant import LOGGER
 
@@ -86,21 +86,18 @@ class ExternalDB:
 		
 		return []
 
-	def find(self, title:str, season:int, tvdb_id:int) -> Optional[list[dict[str, str]]]:
+	def getMalIds(self, season:int, tvdb_id:int) -> list[int]:
 		"""
-		Cerca gli url per il download di una stagione.
+		Ottiene gli ID di MyAnimeList di tutte le parti che compongono una stagione.
 
 		Args:
-		  title: titolo dell'anime.
 		  season: stagione dell'anime.
 		  tvdb_id: ID di thetvdb.
-		
+
 		Returns:
-		  Una lista di dizionari con nome e url trovati (può contenere più elementi per split cour).
-		  None se non trova nulla.
+		  Gli ID trovati (più di uno per gli split cour).
 		"""
 
-		# Ottengo un elenco di ID di MyAnimeList che fanno match per la stagione specifica
 		mal_ids = []
 		for info in self._data:
 			if "tvdb_id" not in info: continue
@@ -113,6 +110,25 @@ class ExternalDB:
 			# Filtro per la stagione corretta (gestisce anche split cour)
 			if "tvdb" in info["season"] and info["season"]["tvdb"] == season:
 				mal_ids.append(info["mal_id"])
+
+		return mal_ids
+
+	def find(self, title:str, season:int, tvdb_id:int) -> Optional[list[dict[str, Any]]]:
+		"""
+		Cerca gli url per il download di una stagione.
+
+		Args:
+		  title: titolo dell'anime.
+		  season: stagione dell'anime.
+		  tvdb_id: ID di thetvdb.
+		
+		Returns:
+		  Una lista di dizionari con nome, url e ID di MyAnimeList trovati (può contenere più elementi per split cour).
+		  None se non trova nulla.
+		"""
+
+		# Ottengo un elenco di ID di MyAnimeList che fanno match per la stagione specifica
+		mal_ids = self.getMalIds(season, tvdb_id)
 		
 		# Se non ho trovato nulla ritorno None
 		if len(mal_ids) == 0: return None
@@ -156,7 +172,8 @@ class ExternalDB:
 		return [
 			{
 				"name": r["name"],
-				"url": r["link"]
+				"url": r["link"],
+				"malId": r["malId"]
 			}
 			for r in res
 		]

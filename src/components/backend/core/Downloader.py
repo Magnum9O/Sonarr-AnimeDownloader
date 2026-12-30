@@ -15,19 +15,21 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 class Downloader:
 	"""Gestisce il corretto download degli episodi."""
 
-	def __init__(self, settings:Settings, sonarr:Sonarr, connections:ConnectionsManager, folder:pathlib.Path):
+	def __init__(self, settings:Settings, sonarr:Sonarr, connections:ConnectionsManager, folder:pathlib.Path, findNewParts:Callable[[dict, dict, List[aw.Anime]], List[aw.Anime]]=lambda *args: []):
 		"""
 		Args:
 		  settings: Impostazioni
 		  sonarr: collegamento con Sonarr
 		  connections: collegamento con le Connections
 		  folder: la cartella di download
+		  findNewParts: funzione che cerca le parti di una stagione non ancora presenti in tabella
 		"""
 
 		self.settings = settings
 		self.sonarr = sonarr
 		self.connections = connections
 		self.folder = folder
+		self.findNewParts = findNewParts
 		self.log = LOGGER
 		self.hook = lambda x:None
 
@@ -76,6 +78,18 @@ class Downloader:
 
 						episodi:List[aw.Episodio] = reduce(self.flattenEpisodes,[x.getEpisodes() for x in tmp], [])
 
+						# Il numero dell'episodio dipende dal formato della serie (assoluto o normale)
+						key = 'absoluteEpisodeNumber' if season["number"] == 'absolute' else 'episodeNumber'
+
+						available = {x.number for x in episodi}
+						if any(x["id"] not in queued_ids and str(x[key]) not in available for x in season["episodes"]):
+							# Potrebbe essere uscita una nuova parte della stagione
+							try:
+								for page in self.findNewParts(serie, season, tmp):
+									episodi = self.flattenEpisodes(episodi, page.getEpisodes())
+							except Exception as e:
+								self.log.warning(f"⚠️ Ricerca di nuove parti della stagione non riuscita: {e}")
+
 						for episode in season["episodes"]:
 							self.log.info("")
 							self.log.info(f"⚙️ Verifica se l'episodio S{episode['seasonNumber']}E{episode['episodeNumber']} di '{serie['title']}' è disponibile.")
@@ -85,19 +99,10 @@ class Downloader:
 								self.log.info("🔒 L'episodio è già in download su Sonarr.")
 								continue
 
-							episodio = None
-
-							if season["number"] == 'absolute':
-								# La serie è in formato assoluto
-								res = filter(lambda x: x.number == str(episode['absoluteEpisodeNumber']), episodi)
-								episodio = next(res, None)
-							else:
-								# La serie è normale
-								res = filter(lambda x: x.number == str(episode['episodeNumber']), episodi)
-								episodio = next(res, None)
+							episodio = next((x for x in episodi if x.number == str(episode[key])), None)
 
 							if not episodio:
-								self.log.info("✖️ L'episodio NON è ancora uscito.")
+								self.log.info("✖️ L'episodio NON è ancora disponibile su AnimeWorld.")
 								continue
 
 							self.log.info("✔️ L'episodio è disponibile, messo in coda per il download.")

@@ -2,7 +2,9 @@ from .Constant import LOGGER
 from ..connection import Sonarr, ExternalDB
 from ..database import *
 
-from typing import Iterable, List
+import re
+import animeworld as aw
+from typing import Iterable, List, Optional
 from functools import reduce
 from itertools import count
 
@@ -192,30 +194,6 @@ class Processor:
 				# Se la serie è in formato 'absolute'
 				elem = self.__convertToAbsolute(elem)
 
-		def getAlternativeTitles(seriesId:int, season_number:int):
-			"""Ottiene i titoli alternativi di una serie Sonarr"""
-			# avrò bisogno di effettuare chiamata alla specifica serie Sonarr
-			res = self.sonarr.serie(seriesId)
-			res.raise_for_status()
-			data = res.json()
-
-			if data["alternateTitles"] is None:
-				return []
-
-			return [
-				x['title'] 
-				for x in data["alternateTitles"]
-				if 'title' in x and x['title'] and (
-                    ("sceneSeasonNumber" in x and (
-                        x["sceneSeasonNumber"] == -1 or x["sceneSeasonNumber"] == season_number
-                    ))
-					or
-					("seasonNumber" in x and (
-                        x["seasonNumber"] == -1 or x["seasonNumber"] == season_number
-                    ))
-                )
-			]
-
 		def filterSeason(season:dict) -> bool:
 			"""Filtra le stagioni."""
 			season_number = str(season["number"])
@@ -245,20 +223,11 @@ class Processor:
 							self.log.debug(f'⛔ Non è possibile avviare la ricerca automatica perchè la serie \'{title}\' non ha l\'ID di TVDB.')
 							return False
 						else:
-							res = self.external.find(title, season["number"], elem["tvdbId"])
+							res = self.__searchParts(elem, season["number"])
 							if res is None:
-								# Se non ho trovato nulla provo con i titoli alternativi
-								alt_titles = getAlternativeTitles(elem['id'],season_number)
-
-								for alt_title in alt_titles:
-									res = self.external.find(alt_title, season["number"], elem["tvdbId"])
-									if res is not None:
-										# Ho trovato un risultato usando un titolo alternativo
-										break
-								else:
-									# non ho trovato nulla
-									self.log.debug(f"🔴 Ricerca automatica url per la stagione {season['number']} della serie '{elem['title']}': nessun risultato trovato.")
-									return False
+								# non ho trovato nulla
+								self.log.debug(f"🔴 Ricerca automatica url per la stagione {season['number']} della serie '{elem['title']}': nessun risultato trovato.")
+								return False
 
 							# res è una lista di dizionari con 'name' e 'url'
 							urls = [r["url"] for r in res]
@@ -284,6 +253,107 @@ class Processor:
 		# Se ha almeno una stagione la prendo altrimenti la lascio
 		return len(elem["seasons"]) > 0
 	
+	def __getAlternativeTitles(self, seriesId:int, season_number:int) -> List[str]:
+		"""Ottiene i titoli alternativi di una serie Sonarr"""
+		# avrò bisogno di effettuare chiamata alla specifica serie Sonarr
+		res = self.sonarr.serie(seriesId)
+		res.raise_for_status()
+		data = res.json()
+
+		return [
+			x['title']
+			for x in data["alternateTitles"] or []
+			if x.get('title') and (
+				x.get("sceneSeasonNumber") in (-1, season_number)
+				or x.get("seasonNumber") in (-1, season_number)
+			)
+		]
+
+	def __searchParts(self, elem:dict, season_number:int) -> Optional[List[dict]]:
+		"""
+		Cerca su AnimeWorld tutte le parti di una stagione, provando anche i titoli alternativi.
+
+		Args:
+		  elem: serie a cui appartiene la stagione
+		  season_number: numero della stagione
+
+		Returns:
+		  Le parti trovate in ordine cronologico, None se non trova nulla
+		"""
+		res = self.external.find(elem["title"], season_number, elem["tvdbId"])
+		if res is not None: return res
+
+		# Se non ho trovato nulla provo con i titoli alternativi
+		for alt_title in self.__getAlternativeTitles(elem['id'], season_number):
+			res = self.external.find(alt_title, season_number, elem["tvdbId"])
+			if res is not None: return res
+
+		return None
+
+	def findNewParts(self, serie:dict, season:dict, pages:List[aw.Anime]) -> List[aw.Anime]:
+		"""
+		Cerca le parti di una stagione uscite dopo che questa è stata inserita nella TABELLA DI CONVERSIONE
+		(split cour) e le aggiunge in coda agli url già presenti, che non vengono mai modificati.
+
+		Gli episodi di più pagine vengono numerati di seguito, quindi una parte viene aggiunta solo se
+		è certo che sia successiva a quelle già presenti: in caso di dubbio la tabella resta com'è.
+
+		Args:
+		  serie: la serie a cui appartiene la stagione
+		  season: la stagione da completare
+		  pages: le pagine di AnimeWorld già presenti in tabella, in ordine
+
+		Returns:
+		  Le pagine aggiunte, in ordine
+		"""
+
+		number = season["number"]
+		if not self.settings["AutoBind"] or number == 'absolute' or not serie["tvdbId"]: return []
+
+		# Riconosco le parti già presenti, in qualsiasi lingua siano, dal loro ID di MyAnimeList
+		known = set()
+		for page in pages:
+			match = re.search(rb'id="mal-button"[^>]*myanimelist\.net/anime/(\d+)', page.html)
+			if match is None: return []
+			known.add(int(match.group(1)))
+
+		expected = set(self.external.getMalIds(number, serie["tvdbId"]))
+		if not known < expected: return []
+
+		# Finchè l'ultima parte è in corso non può esserci la successiva
+		if pages[-1].getInfo().get("Stato") == "In corso": return []
+
+		parts = {}
+		for part in self.__searchParts(serie, number) or []:
+			parts.setdefault(part["malId"], part)
+
+		# Le parti già presenti devono essere le prime in ordine cronologico
+		ids = list(parts)
+		if set(ids[:len(known)]) != known: return []
+
+		added = []
+		for mal_id in ids[len(known):]:
+			# Se manca una parte precedente la numerazione sarebbe sbagliata
+			if any(x < mal_id for x in expected - parts.keys()): break
+
+			try:
+				page = aw.Anime(link=parts[mal_id]["url"])
+				episodes = page.getEpisodes()
+			except (aw.AnimeNotAvailable, aw.Error404):
+				# La pagina esiste già ma gli episodi non sono ancora usciti
+				break
+
+			# Se la numerazione non riparte da capo non può essere messa di seguito
+			if len(episodes) == 0 or not re.match(r'[01](\D|$)', episodes[0].number): break
+
+			self.table.appendUrls(serie["title"], number, [parts[mal_id]["url"]])
+			self.log.warning(f"🟢 Trovata una nuova parte per la stagione {number} della serie '{serie['title']}': {parts[mal_id]['url']}")
+			added.append(page)
+
+			if page.getInfo().get("Stato") == "In corso": break
+
+		return added
+
 	def __convertToAbsolute(self, elem:dict) -> dict:
 		"""
 		Converte una serie normale in una con formato 'absolute', cioè con una sola stagione di nome absolute.

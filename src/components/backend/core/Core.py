@@ -63,7 +63,7 @@ class Core(threading.Thread):
 		### Setup Logic ###
 		aw.SES.base_url = ctx.ANIMEWORLD_URL
 		self.processor = Processor(sonarr=self.sonarr, settings=self.settings, table=self.table, tags=self.tags, external=self.external)
-		self.downloader = Downloader(settings=self.settings, sonarr=self.sonarr, connections=self.connections, folder=ctx.DOWNLOAD_FOLDER)
+		self.downloader = Downloader(settings=self.settings, sonarr=self.sonarr, connections=self.connections, folder=ctx.DOWNLOAD_FOLDER, findNewParts=self.processor.findNewParts)
 
 		self.error = None
 

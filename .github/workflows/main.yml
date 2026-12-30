@@ -13,6 +13,11 @@ permissions:
   contents: read
   packages: write
 
+env:
+  # Versione del progetto originale contenuta nel fork: aggiornarla a ogni unione.
+  # L'interfaccia la confronta con l'ultima release per segnalare gli aggiornamenti.
+  UPSTREAM_VERSION: '2.2.0'
+
 jobs:
   build_and_push:
     if: github.ref == 'refs/heads/main'
@@ -26,6 +31,7 @@ jobs:
       - name: Offline regression checks
         run: |
           python -m unittest tests.test_settings tests.test_socket_logging
+          python -m unittest tests.test_new_parts
           python -m compileall -q src
       - name: Image name
         run: echo "GHCR_IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/anime_downloader" >> "$GITHUB_ENV"
@@ -49,7 +55,8 @@ jobs:
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
-          build-args: set_version=main-${{ github.sha }}
+            org.opencontainers.image.version=${{ env.UPSTREAM_VERSION }}
+          build-args: set_version=${{ env.UPSTREAM_VERSION }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
         
