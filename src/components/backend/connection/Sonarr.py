@@ -95,6 +95,18 @@ class Sonarr:
 		return self.client.get("/tag", params='')
 	
 	### COMMAND
+
+	def command(self, commandId:int) -> httpx.Response:
+		"""
+		Ottiene lo stato di un comando inviato in precedenza.
+
+		Args:
+		  commandId: ID del comando
+
+		Returns:
+		  La risposta HTTP
+		"""
+		return self.client.get(f"/command/{commandId}")
 	
 	def commandRescanSeries(self, seriesId:int) -> httpx.Response:
 		"""

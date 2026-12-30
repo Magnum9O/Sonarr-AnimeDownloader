@@ -42,6 +42,16 @@ class FakeEpisode:
 		return None
 
 
+def retry(function):
+	"""Come nel Downloader: tre tentativi, ma senza attese."""
+	def wrapper(*args):
+		for attempt in range(3):
+			try: return function(*args)
+			except Exception:
+				if attempt == 2: raise
+	return wrapper
+
+
 def load():
 	"""Importa i moduli del backend senza le librerie esterne, che non servono a questi test."""
 	aw = types.ModuleType("animeworld")
@@ -49,7 +59,7 @@ def load():
 	aw.AnimeNotAvailable, aw.Error404, aw.ServerNotSupported = AnimeNotAvailable, Error404, ServerNotSupported
 	aw.find = Mock()
 	tenacity = Mock()
-	tenacity.retry = lambda **kw: lambda f: f
+	tenacity.retry = lambda **kw: retry
 	sys.modules.update({"animeworld": aw, "httpx": Mock(), "tenacity": tenacity})
 
 	for name in ["src", "src.components", "src.components.backend", "src.components.backend.core"]:

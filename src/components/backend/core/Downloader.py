@@ -3,7 +3,7 @@ from ..connection import ConnectionsManager, Sonarr
 from .Constant import LOGGER
 from ..utility import ColoredString as cs
 
-import httpx, re, pathlib, time
+import httpx, re, pathlib, threading, time
 import shutil, tenacity
 import animeworld as aw
 from copy import deepcopy
@@ -32,6 +32,7 @@ class Downloader:
 		self.findNewParts = findNewParts
 		self.log = LOGGER
 		self.hook = lambda x:None
+		self.import_lock = threading.Lock()
 
 	def connectHook(self, hook:Callable[[dict[str,Any]], None]):
 		"""
@@ -157,26 +158,26 @@ class Downloader:
 
 			destination = pathlib.Path(serie["path"])
 			self.log.warning(f"⏳ Spostamento episodio {title} in {destination}.")
-			if not self.__moveFile(file, destination):
-				self.log.error(f"✖️ Fallito spostamento episodio {title}.")
-				return
+			file = self.__moveFile(file, destination)
 
 			self.log.info(f"✔️ Episodio {title} spostato.")
 			# Dopo aver spostato il file faccio scansionare a Sonarr la serie per trovarlo
 			self.log.info(f"⏳ Aggiornamento serie '{serie['title']}'.")
-			self.sonarr.commandRescanSeries(serie['id'])
-
-			if self.settings["RenameEp"]:
+			if not self.settings["RenameEp"]:
+				self.sonarr.commandRescanSeries(serie['id'])
+			else:
 				# Se l'episodio deve essere rinominato
 				self.log.info(f"⏳ Rinominando l'episodio {title}.")
 
-				# Aspetto 2s che Sonarr abbia finito di ricaricare la serie
-				time.sleep(2)
-
-				# Chiedo a Sonarr di rinominare l'episodio scaricato
-				self.__renameFile(episode['id'], serie['id'])
-
-				self.log.info(f"✔️ Episodio {title} rinominato.")
+				try:
+					# Un episodio alla volta: una scansione avviata da un altro download
+					# durante la rinomina lascerebbe a Sonarr il vecchio nome del file
+					with self.import_lock:
+						self.__renameFile(episode['id'], serie['id'], file)
+					self.log.info(f"✔️ Episodio {title} rinominato.")
+				except Exception as e:
+					# L'episodio è comunque al suo posto
+					self.log.error(f"✖️ Rinomina dell'episodio {title} non riuscita: {e}")
 
 		# Invio una notifica tramite Connections
 		self.log.info(f'✉️ Inviando il messaggio tramite Connections per {title}.')
@@ -258,17 +259,31 @@ class Downloader:
 			self.log.warning(f'⚠️ La cartella {dst} è stata creata.')
 
 		dst = dst.joinpath(src.name)
-		return shutil.move(src,dst)
+
+		# Tra dischi diversi il file viene copiato: finchè non è completo gli lascio un'estensione
+		# che Sonarr ignora, altrimenti una scansione lo registrerebbe a metà
+		tmp = dst.with_name(f"{dst.name}.part")
+		try:
+			shutil.move(src, tmp)
+			tmp.replace(dst)
+		except Exception:
+			# Se il file originale c'è ancora la copia parziale non serve
+			if src.is_file(): tmp.unlink(missing_ok=True)
+			raise
+		return dst
 	
 	@tenacity.retry(reraise=True, stop=tenacity.stop_after_attempt(3), wait=tenacity.wait_fixed(2))
-	def __renameFile(self, episode_id:int, serie_id:int) -> None:
+	def __renameFile(self, episode_id:int, serie_id:int, file:pathlib.Path) -> None:
 		"""
-		Rinomina il file seguendo la formattazione definita su Sonarr.
+		Fa scansionare la serie a Sonarr e poi rinomina il file seguendo la formattazione definita su Sonarr.
 
 		Args:
 		  episode_id: id_episodio su Sonarr
 		  serie_id: id della serie su Sonarr
+		  file: il file da rinominare
 		"""
+
+		self.__waitCommand(self.sonarr.commandRescanSeries(serie_id))
 
 		res = self.sonarr.episode(episode_id)
 		res.raise_for_status()
@@ -276,5 +291,35 @@ class Downloader:
 
 		if "episodeFile" not in res: raise Exception("Episodio Non trovato")
 
+		current_name = re.split(r"[\\/]", res["episodeFile"]["relativePath"])[-1]
+		if current_name != file.name:
+			# Già rinominato da un tentativo precedente di cui si è persa la risposta
+			if not file.exists(): return
+			# La scansione potrebbe essere iniziata prima dell'arrivo del file
+			raise Exception(f"Sonarr associa all'episodio un altro file ({current_name})")
+
 		file_id = res["episodeFile"]["id"]
-		self.sonarr.commandRenameFiles(serie_id,[file_id])
+		self.__waitCommand(self.sonarr.commandRenameFiles(serie_id,[file_id]))
+
+	def __waitCommand(self, res:httpx.Response, timeout:int=300) -> None:
+		"""
+		Aspetta che Sonarr abbia terminato un comando.
+
+		Args:
+		  res: risposta di Sonarr all'invio del comando
+		  timeout: tempo massimo di attesa in secondi
+		"""
+
+		res.raise_for_status()
+		command = res.json()
+		limit = time.monotonic() + timeout
+
+		while command["status"] in ("queued", "started"):
+			if time.monotonic() > limit: raise TimeoutError(f"Sonarr non ha terminato il comando {command['name']}")
+			time.sleep(1)
+			res = self.sonarr.command(command["id"])
+			res.raise_for_status()
+			command = res.json()
+
+		if command["status"] != "completed": raise Exception(f"Comando {command['name']} di Sonarr non riuscito ({command['status']})")
+
