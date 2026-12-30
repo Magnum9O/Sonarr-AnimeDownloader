@@ -1,7 +1,7 @@
 {
     "AutoBind": true,
     "LogLevel": "DEBUG",
-    "MaxConcurrentDownloads": 1,
+    "MaxConcurrentDownloads": 10,
     "MoveEp": true,
     "RenameEp": true,
     "ScanDelay": 30,

@@ -157,7 +157,7 @@ def loadAPI(app:Flask):
 			log = "Rinomina Episodi aggiornato."
 		elif data.get("MaxConcurrentDownloads") is not None:
 			core.settings["MaxConcurrentDownloads"] = data["MaxConcurrentDownloads"]
-			log = "Download concorrenti aggiornati."
+			log = "Download simultanei aggiornati."
 		elif data.get("ScanDelay") is not None:
 			core.settings["ScanDelay"] = data["ScanDelay"]
 			log = "Intervallo Scan aggiornato."

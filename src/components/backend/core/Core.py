@@ -172,7 +172,11 @@ class Core(threading.Thread):
 			self.log.info("──────────────────────────────────────────────────────────────────────────────────────────────")
 			self.log.info("")
 
-			self.downloader.downloadMany(missing)
+			self.downloader.download(missing)
+
+			self.log.info("")
+			self.log.info("──────────────────────────────────────────────────────────────────────────────────────────────")
+			self.log.info("")
 		except aw.DeprecatedLibrary as e:
 			self.log.error(cs.red(f"🅴🆁🆁🅾🆁: {e}"))
 				

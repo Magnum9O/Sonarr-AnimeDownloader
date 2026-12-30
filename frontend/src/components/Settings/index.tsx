@@ -120,9 +120,9 @@ function SettingCard({ api }: SettingsProps) {
                     </fieldset>
 
                     <fieldset>
-                        <legend>Download Concorrenti</legend>
+                        <legend>Download Simultanei</legend>
                         <div>
-                            <input type="number" name="MaxConcurrentDownloads" id="MaxConcurrentDownloads" placeholder="1" min="1" step="1" value={settings.MaxConcurrentDownloads} onChange={e => {
+                            <input type="number" name="MaxConcurrentDownloads" id="MaxConcurrentDownloads" placeholder="10" min="1" max="20" step="1" value={settings.MaxConcurrentDownloads} onChange={e => {
                                 if (e.target.checkValidity()) {
                                     setSettings({ ...settings, MaxConcurrentDownloads: e.target.valueAsNumber });
                                     api.editSettings("MaxConcurrentDownloads", e.target.valueAsNumber)

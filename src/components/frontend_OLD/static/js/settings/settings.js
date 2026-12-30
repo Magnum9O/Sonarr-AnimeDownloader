@@ -11,7 +11,9 @@ function syncData(){
 
 		document.getElementById('ScanDelay').value = res.data.ScanDelay;
 		document.querySelector("#ScanDelay + label").textContent = res.data.ScanDelay;
-		document.getElementById('MaxConcurrentDownloads').value = res.data.MaxConcurrentDownloads ?? 1;
+
+		document.getElementById('MaxConcurrentDownloads').value = res.data.MaxConcurrentDownloads;
+		document.querySelector("#MaxConcurrentDownloads + label").textContent = res.data.MaxConcurrentDownloads;
 
 		for(let elem of document.querySelectorAll('input[name=LogLevel]')){
 			elem.checked = elem.value == res.data.LogLevel;
@@ -27,6 +29,9 @@ syncData();
 document.getElementById('ScanDelay').addEventListener('input', function(event){
 	document.querySelector("#ScanDelay + label").textContent = this.value;
 });
+document.getElementById('MaxConcurrentDownloads').addEventListener('input', function(event){
+	document.querySelector("#MaxConcurrentDownloads + label").textContent = this.value;
+});
 
 function updateSettings(data){
 	return fetch('/api/settings', {
@@ -39,9 +44,9 @@ function updateSettings(data){
 			LogLevel: data.hasOwnProperty('LogLevel') ? data.LogLevel : null,
 			MoveEp: data.hasOwnProperty('MoveEp') ? data.MoveEp : null,
 			RenameEp: data.hasOwnProperty('RenameEp') ? data.RenameEp : null,
-			MaxConcurrentDownloads: data.hasOwnProperty('MaxConcurrentDownloads') ? data.MaxConcurrentDownloads : null,
 			ScanDelay: data.hasOwnProperty('ScanDelay') ? data.ScanDelay : null,
-			TagsMode: data.hasOwnProperty('TagsMode') ? data.TagsMode : null
+			TagsMode: data.hasOwnProperty('TagsMode') ? data.TagsMode : null,
+			MaxConcurrentDownloads: data.hasOwnProperty('MaxConcurrentDownloads') ? data.MaxConcurrentDownloads : null
 		})
 	})
 	.then(response => response.json())
@@ -52,6 +57,9 @@ function updateSettings(data){
 document.getElementById('ScanDelay').addEventListener('change', function(event){
 	updateSettings({ScanDelay: parseInt(this.value)});
 });
+document.getElementById('MaxConcurrentDownloads').addEventListener('change', function(event){
+	updateSettings({MaxConcurrentDownloads: parseInt(this.value)});
+});
 document.getElementById('RenameEp').addEventListener('change', function(event){
 	updateSettings({RenameEp: this.checked});
 });
@@ -60,9 +68,6 @@ document.getElementById('MoveEp').addEventListener('change', function(event){
 });
 document.getElementById('AutoBind').addEventListener('change', function(event){
 	updateSettings({AutoBind: this.checked});
-});
-document.getElementById('MaxConcurrentDownloads').addEventListener('change', function(event){
-	updateSettings({MaxConcurrentDownloads: parseInt(this.value)});
 });
 for(let elem of document.querySelectorAll('input[name=LogLevel]')){
 	elem.addEventListener('change', function(event){

@@ -57,10 +57,28 @@ class TestSettingsMigration(unittest.TestCase):
 
 			settings = Settings(db)
 
-			self.assertEqual(settings["MaxConcurrentDownloads"], 1)
+			self.assertEqual(settings["MaxConcurrentDownloads"], 10)
 
 			data = json.loads(db.read_text())
-			self.assertEqual(data["MaxConcurrentDownloads"], 1)
+			self.assertEqual(data["MaxConcurrentDownloads"], 10)
+
+	def test_existing_values_are_preserved(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			db = pathlib.Path(tmp).joinpath("settings.json")
+			current = {
+				"AutoBind": True,
+				"LogLevel": "DEBUG",
+				"MoveEp": True,
+				"RenameEp": True,
+				"ScanDelay": 30,
+				"TagsMode": "BLACKLIST",
+				"MaxConcurrentDownloads": 5
+			}
+			db.write_text(json.dumps(current))
+
+			Settings(db)
+
+			self.assertEqual(json.loads(db.read_text()), current)
 
 
 if __name__ == "__main__":
